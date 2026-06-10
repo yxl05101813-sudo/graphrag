@@ -1,0 +1,10 @@
+fastapi>=0.100.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+python-dotenv>=1.0.0
+neo4j>=6.0.0
+langchain-openai>=0.2.0
+langgraph>=0.2.0
+pandas>=2.0.0
+absl-py>=2.0.0
+more-itertools>=10.0.0
