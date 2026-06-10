@@ -19,3 +19,6 @@ NEO4J_PASSWORD = get("NEO4J_PASSWORD")
 
 # LangExtract
 LANGExtract_PATH = get("LANGExtract_PATH")
+
+# MinerU
+MINERU_TOKEN = get("MINERU_TOKEN")

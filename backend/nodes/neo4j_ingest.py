@@ -1,13 +1,15 @@
 """
 规范3：Neo4j 入库节点
-输入：extractions[] (JSON array) + document_id (可选)
-输出：{success, data: {nodes_created, relations_created, ingest_time_ms}}
+输入：extractions[] (JSON array) + document_id (可选) + file_name (可选)
+输出：{success, data: {document_id, nodes_created, relations_created, ingest_time_ms}}
 """
 import time
+import uuid
+from datetime import datetime, timezone
 
 from neo4j import GraphDatabase
 
-from backend.config import NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD
+from config import NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD
 
 _driver = None
 
@@ -19,7 +21,7 @@ def _get_driver():
     return _driver
 
 
-def ingest(extractions: list, document_id: str = "") -> dict:
+def ingest(extractions: list, document_id: str = "", file_name: str = "") -> dict:
     if not extractions:
         return _error("extractions 数组为空", "VALIDATION_ERROR")
 
@@ -51,14 +53,20 @@ def ingest(extractions: list, document_id: str = "") -> dict:
 
     nodes_created = {"device": 0, "fault": 0, "solution": 0}
     relations_created = {"has_fault": 0, "solved_by": 0}
+    doc_uuid = document_id or str(uuid.uuid4())
 
     try:
         driver = _get_driver()
         with driver.session() as session:
+            doc_id = document_id or ""
+
             # 写入 Device 节点
             for name in devices:
                 result = session.run(
-                    "MERGE (d:Device {name: $name}) RETURN d", name=name
+                    "MERGE (d:Device {name: $name}) "
+                    "SET d.doc_id = coalesce(d.doc_id, $doc_id) "
+                    "RETURN d",
+                    name=name, doc_id=doc_id,
                 )
                 if result.single():
                     nodes_created["device"] += 1
@@ -66,9 +74,12 @@ def ingest(extractions: list, document_id: str = "") -> dict:
             # 写入 Fault 节点
             for text, attrs in faults.items():
                 result = session.run(
-                    "MERGE (f:Fault {description: $desc}) SET f.cause = $cause RETURN f",
+                    "MERGE (f:Fault {description: $desc}) "
+                    "SET f.cause = $cause, f.doc_id = coalesce(f.doc_id, $doc_id) "
+                    "RETURN f",
                     desc=text,
                     cause=attrs.get("cause", ""),
+                    doc_id=doc_id,
                 )
                 if result.single():
                     nodes_created["fault"] += 1
@@ -76,9 +87,12 @@ def ingest(extractions: list, document_id: str = "") -> dict:
             # 写入 Solution 节点
             for text, attrs in solutions.items():
                 result = session.run(
-                    "MERGE (s:Solution {action: $action}) SET s.result = $result RETURN s",
+                    "MERGE (s:Solution {action: $action}) "
+                    "SET s.result = $result, s.doc_id = coalesce(s.doc_id, $doc_id) "
+                    "RETURN s",
                     action=text,
                     result=attrs.get("result", ""),
+                    doc_id=doc_id,
                 )
                 if result.single():
                     nodes_created["solution"] += 1
@@ -120,6 +134,46 @@ def ingest(extractions: list, document_id: str = "") -> dict:
                 if result.single():
                     relations_created["solved_by"] += 1
 
+            # 创建 Document 节点
+            fn = file_name or document_id or doc_uuid
+            now_iso = datetime.now(timezone.utc).isoformat()
+            session.run("""
+                MERGE (d:Document {id: $doc_id})
+                SET d.file_name = $file_name,
+                    d.uploaded_at = $uploaded_at,
+                    d.device_count = $device_count,
+                    d.fault_count = $fault_count,
+                    d.solution_count = $solution_count,
+                    d.has_fault_count = $has_fault_count,
+                    d.solved_by_count = $solved_by_count
+            """,
+                doc_id=doc_uuid,
+                file_name=fn,
+                uploaded_at=now_iso,
+                device_count=nodes_created["device"],
+                fault_count=nodes_created["fault"],
+                solution_count=nodes_created["solution"],
+                has_fault_count=relations_created["has_fault"],
+                solved_by_count=relations_created["solved_by"],
+            )
+
+            # 关联实体节点到 Document
+            for dname in devices:
+                session.run(
+                    "MATCH (d:Document {id: $did}) MATCH (e:Device {name: $n}) MERGE (e)-[:BELONGS_TO]->(d)",
+                    did=doc_uuid, n=dname,
+                )
+            for fdesc in faults:
+                session.run(
+                    "MATCH (d:Document {id: $did}) MATCH (e:Fault {description: $n}) MERGE (e)-[:BELONGS_TO]->(d)",
+                    did=doc_uuid, n=fdesc,
+                )
+            for sact in solutions:
+                session.run(
+                    "MATCH (d:Document {id: $did}) MATCH (e:Solution {action: $n}) MERGE (e)-[:BELONGS_TO]->(d)",
+                    did=doc_uuid, n=sact,
+                )
+
     except Exception as e:
         return _error(f"Neo4j 写入失败: {e}", "INGEST_FAILED")
 
@@ -127,6 +181,7 @@ def ingest(extractions: list, document_id: str = "") -> dict:
     return {
         "success": True,
         "data": {
+            "document_id": doc_uuid,
             "nodes_created": {
                 "device": nodes_created["device"],
                 "fault": nodes_created["fault"],

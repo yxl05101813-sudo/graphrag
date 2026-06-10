@@ -6,7 +6,7 @@
 import sys
 import time
 
-from backend.config import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, LANGExtract_PATH
+from config import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, LANGExtract_PATH
 
 sys.path.insert(0, LANGExtract_PATH)
 
@@ -18,38 +18,81 @@ from langextract.factory import ModelConfig
 _FEWSHOT_EXAMPLES = [
     ExampleData(
         text=(
-            "设备名称：服务器B\n"
-            "故障现象：内存使用率达到98%，服务响应超时\n"
-            "解决方案：增加内存至64GB后使用率降至40%，服务恢复正常"
+            "温室气体排放导致全球变暖日益严重，"
+            "极端天气事件频发，海平面持续上升。"
+            "联合国推动各国承诺碳中和目标，"
+            "大力发展风能、太阳能等清洁能源替代化石燃料。"
         ),
         extractions=[
             Extraction(
                 extraction_class="Device",
-                extraction_text="服务器B",
-                attributes={"name": "服务器B"},
+                extraction_text="温室气体",
+                attributes={"name": "温室气体", "description": "导致全球变暖的主要因素"},
+            ),
+            Extraction(
+                extraction_class="Device",
+                extraction_text="清洁能源",
+                attributes={"name": "清洁能源", "description": "替代化石燃料的可再生能源"},
             ),
             Extraction(
                 extraction_class="Fault",
-                extraction_text="内存使用率达到98%，服务响应超时",
-                attributes={"device": "服务器B", "cause": "内存不足"},
+                extraction_text="全球变暖",
+                attributes={"cause": "温室气体排放", "impact": "极端天气、海平面上升"},
             ),
             Extraction(
                 extraction_class="Solution",
-                extraction_text="增加内存至64GB",
-                attributes={"action": "扩容内存", "result": "使用率降至40%"},
+                extraction_text="碳中和与清洁能源替代",
+                attributes={"action": "碳中和承诺与清洁能源部署", "result": "减少碳排放，缓解变暖"},
             ),
             Extraction(
                 extraction_class="has_fault",
-                extraction_text="服务器B",
-                attributes={"from": "服务器B", "to": "内存使用率达到98%，服务响应超时"},
+                extraction_text="温室气体",
+                attributes={"from": "温室气体", "to": "全球变暖"},
             ),
             Extraction(
                 extraction_class="solved_by",
-                extraction_text="内存使用率达到98%，服务响应超时",
-                attributes={
-                    "from": "内存使用率达到98%，服务响应超时",
-                    "to": "增加内存至64GB",
-                },
+                extraction_text="全球变暖",
+                attributes={"from": "全球变暖", "to": "碳中和与清洁能源替代"},
+            ),
+        ],
+    ),
+    ExampleData(
+        text=(
+            "卷积神经网络（CNN）在图像识别任务中表现优异，"
+            "但存在计算量大、训练时间长的问题。"
+            "通过引入残差连接（ResNet）有效缓解了梯度消失，"
+            "使得训练上百层的深度网络成为可能。"
+        ),
+        extractions=[
+            Extraction(
+                extraction_class="Device",
+                extraction_text="卷积神经网络（CNN）",
+                attributes={"name": "CNN", "description": "用于图像识别的深度学习模型"},
+            ),
+            Extraction(
+                extraction_class="Device",
+                extraction_text="残差连接（ResNet）",
+                attributes={"name": "ResNet", "description": "引入残差连接的深度网络架构"},
+            ),
+            Extraction(
+                extraction_class="Fault",
+                extraction_text="计算量大、训练时间长，梯度消失",
+                attributes={"cause": "网络深度增加", "impact": "训练困难、性能下降"},
+            ),
+            Extraction(
+                extraction_class="Solution",
+                extraction_text="引入残差连接",
+                attributes={"action": "使用残差连接结构", "result": "缓解梯度消失，支持更深网络"},
+            ),
+            Extraction(
+                extraction_class="has_fault",
+                extraction_text="卷积神经网络（CNN）",
+                attributes={"from": "卷积神经网络（CNN）", "to": "计算量大、训练时间长，梯度消失"},
+            ),
+            Extraction(
+                extraction_class="solved_by",
+                extraction_text="计算量大、训练时间长，梯度消失",
+                attributes={"from": "计算量大、训练时间长，梯度消失", "to": "引入残差连接"},
             ),
         ],
     ),
@@ -77,9 +120,10 @@ def extract(text: str, **options) -> dict:
         result = lx.extract(
             text_or_documents=text,
             prompt_description=(
-                "从IT运维日志中提取实体和关系。"
-                "实体类型: Device(设备名称), Fault(故障现象), Solution(解决方案)。"
-                "关系类型: has_fault(设备→故障), solved_by(故障→解决方案)。"
+                "从文档中提取关键实体及其关系，适用于任何领域的文本（论文、报告、新闻、技术文档等）。"
+                "实体类型: Device(核心概念/对象/事物/技术), Fault(问题/挑战/缺陷/矛盾), Solution(方法/结论/方案/答案)。"
+                "关系类型: has_fault(事物→其面临的问题), solved_by(问题→对应的解决方案)。"
+                "尽可能多地从文本中抽取有价值的信息，不要遗漏重要实体。"
             ),
             examples=_FEWSHOT_EXAMPLES,
             config=_MODEL_CONFIG,

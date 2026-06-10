@@ -1,47 +1,143 @@
-import { Filter } from 'lucide-react';
+import { useEffect, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { FileText, Trash2, Loader2, AlertTriangle, ExternalLink } from 'lucide-react';
+import { listUploads, deleteUpload, type UploadRecord } from '../api';
 
 export default function HistoryPage() {
+  const [uploads, setUploads] = useState<UploadRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  const fetch = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await listUploads();
+      setUploads(res.data.uploads);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '加载失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { fetch(); }, [fetch]);
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('确定要删除这条上传记录吗？（实体节点将保留在图中）')) return;
+    setDeleting(id);
+    try {
+      await deleteUpload(id);
+      setUploads(prev => prev.filter(u => u.id !== id));
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : '删除失败');
+    } finally {
+      setDeleting(null);
+    }
+  };
+
+  const formatDate = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleString('zh-CN', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit',
+      });
+    } catch {
+      return iso;
+    }
+  };
+
   return (
     <div className="p-5 lg:p-8 max-w-7xl mx-auto">
-      <h2 className="text-[28px] font-display text-ink mb-2">历史记录</h2>
-      <p className="text-muted mb-8">查看所有文档处理任务及结果</p>
+      <h2 className="text-[28px] font-display text-ink mb-2">上传历史</h2>
+      <p className="text-muted mb-8">所有已入库的文档记录</p>
 
-      {/* 未开放横幅 */}
-      <div className="mb-6 p-4 bg-surface-card border border-hairline rounded-card flex items-center gap-3">
-        <span className="px-2 py-0.5 rounded text-xs font-medium bg-warning/10 text-warning">未开放</span>
-        <p className="text-sm text-muted">历史记录 API 开发中</p>
-      </div>
-
-      <div className="flex items-center gap-3 mb-6">
-        <Filter size={16} className="text-muted-soft" />
-        {['全部', '成功', '失败'].map(f => (
-          <button key={f} className="px-3 py-1.5 rounded-btn text-xs font-medium text-muted-soft bg-surface-card cursor-not-allowed" disabled>
-            {f}
-          </button>
-        ))}
-      </div>
-
-      <div className="bg-canvas border border-hairline rounded-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-hairline bg-surface-soft/50">
-                {['任务ID', '文件名', '类型', '时间', '状态', '详情', '操作'].map(h => (
-                  <th key={h} className="text-left px-5 py-3 text-xs font-medium text-muted uppercase tracking-wider">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td colSpan={7} className="text-center py-16">
-                  <p className="text-muted-soft text-sm">（未开放）</p>
-                  <p className="text-xs text-muted-soft mt-1">历史记录功能即将上线</p>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+      {/* Loading */}
+      {loading && (
+        <div className="flex items-center justify-center py-20">
+          <Loader2 size={28} className="animate-spin text-muted-soft" />
+          <span className="ml-3 text-muted">加载中...</span>
         </div>
-      </div>
+      )}
+
+      {/* Error */}
+      {!loading && error && (
+        <div className="flex items-center gap-3 p-4 bg-surface-card border border-hairline rounded-card">
+          <AlertTriangle size={18} className="text-error flex-shrink-0" />
+          <p className="text-sm text-error flex-1">{error}</p>
+          <button onClick={fetch} className="px-3 py-1.5 rounded-btn text-xs font-medium bg-surface-soft text-muted hover:text-ink">重试</button>
+        </div>
+      )}
+
+      {/* Empty */}
+      {!loading && !error && uploads.length === 0 && (
+        <div className="text-center py-20">
+          <FileText size={40} className="mx-auto text-muted-soft mb-4" />
+          <p className="text-muted mb-2">暂无上传记录</p>
+          <p className="text-xs text-muted-soft mb-4">
+            上传文档后，记录将自动保存在这里
+          </p>
+          <Link
+            to="/upload"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-btn bg-primary text-on-primary text-sm font-medium hover:bg-primary-active transition-colors"
+          >
+            <ExternalLink size={14} />
+            去上传文档
+          </Link>
+        </div>
+      )}
+
+      {/* List */}
+      {!loading && !error && uploads.length > 0 && (
+        <div className="space-y-3">
+          {uploads.map(u => (
+            <div
+              key={u.id}
+              className="bg-surface-card border border-hairline rounded-card p-4 flex items-center justify-between gap-4"
+            >
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1.5">
+                  <FileText size={16} className="text-muted-soft flex-shrink-0" />
+                  <h3 className="text-sm font-medium text-ink truncate">{u.file_name}</h3>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-soft">
+                  <span>{formatDate(u.uploaded_at)}</span>
+                  <span>
+                    <span className="text-node-device">概念 {u.device_count}</span>
+                    {' · '}
+                    <span className="text-node-fault">问题 {u.fault_count}</span>
+                    {' · '}
+                    <span className="text-node-solution">方案 {u.solution_count}</span>
+                  </span>
+                  <span>
+                    关系: HAS_FAULT {u.has_fault_count} · SOLVED_BY {u.solved_by_count}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <Link
+                  to="/graph"
+                  className="px-3 py-1.5 rounded-btn text-xs font-medium bg-surface-soft text-muted hover:text-ink transition-colors"
+                >
+                  查看图谱
+                </Link>
+                <button
+                  onClick={() => handleDelete(u.id)}
+                  disabled={deleting === u.id}
+                  className="p-1.5 rounded-btn text-muted-soft hover:text-error transition-colors disabled:opacity-50"
+                >
+                  {deleting === u.id ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Trash2 size={16} />
+                  )}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

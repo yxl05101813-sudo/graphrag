@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard, FileText, Share2, MessageSquare,
+  LayoutDashboard, FileText, Share2, MessageSquare, Clock,
   Zap, Settings, Menu, X, ChevronRight
 } from 'lucide-react';
 
@@ -10,6 +10,7 @@ const navItems = [
   { to: '/upload', icon: FileText, label: '文档入库' },
   { to: '/graph', icon: Share2, label: '知识图谱' },
   { to: '/query', icon: MessageSquare, label: '智能问答' },
+  { to: '/history', icon: Clock, label: '上传历史' },
   { to: '/settings', icon: Settings, label: '系统设置' },
 ];
 
@@ -143,6 +144,7 @@ export default function AppLayout() {
           { to: '/upload', icon: FileText, label: '入库' },
           { to: '/graph', icon: Share2, label: '图谱' },
           { to: '/query', icon: MessageSquare, label: '问答' },
+          { to: '/history', icon: Clock, label: '历史' },
         ].map(({ to, icon: Icon, label }) => (
           <NavLink
             key={to}

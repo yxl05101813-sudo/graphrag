@@ -2,17 +2,34 @@
 
 const BASE = '/api/v1';
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
-    ...init,
-  });
-  const json = await res.json();
-  if (!res.ok) {
-    const msg = json?.error?.message ?? `${res.status} ${res.statusText}`;
-    throw new Error(msg);
+async function request<T>(path: string, init?: RequestInit, timeoutMs = 120000): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${BASE}${path}`, {
+      headers: { 'Content-Type': 'application/json', ...init?.headers },
+      signal: controller.signal,
+      ...init,
+    });
+    let json: T;
+    try {
+      json = await res.json();
+    } catch {
+      throw new Error(`服务器错误 (${res.status})，请检查后端日志`);
+    }
+    if (!res.ok) {
+      const msg = (json as Record<string, unknown>)?.error?.message ?? `${res.status} ${res.statusText}`;
+      throw new Error(String(msg));
+    }
+    return json;
+  } catch (e: unknown) {
+    if (e instanceof DOMException && e.name === 'AbortError') {
+      throw new Error('请求超时，请稍后重试');
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
-  return json;
 }
 
 // ── Types ──
@@ -60,6 +77,7 @@ export interface GraphStatsResponse {
   data: {
     nodes: { device: number; fault: number; solution: number };
     relations: { has_fault: number; solved_by: number };
+    documents: number;
   };
 }
 
@@ -67,6 +85,14 @@ export interface GraphSearchResponse {
   success: true;
   data: {
     nodes: { name: string; type: string; relations: number }[];
+  };
+}
+
+export interface GraphAllResponse {
+  success: true;
+  data: {
+    nodes: { id: string; name: string; type: string }[];
+    edges: { from: string; to: string; type: string }[];
   };
 }
 
@@ -81,6 +107,7 @@ export interface GraphNodeResponse {
 export interface IngestResponse {
   success: true;
   data: {
+    document_id: string;
     nodes_created: { device: number; fault: number; solution: number; total: number };
     relations_created: { has_fault: number; solved_by: number; total: number };
     ingest_time_ms: number;
@@ -126,6 +153,31 @@ export interface PipelineResponse {
   };
 }
 
+export interface UploadRecord {
+  id: string;
+  file_name: string;
+  uploaded_at: string;
+  device_count: number;
+  fault_count: number;
+  solution_count: number;
+  has_fault_count: number;
+  solved_by_count: number;
+}
+
+export interface UploadListResponse {
+  success: true;
+  data: {
+    uploads: UploadRecord[];
+  };
+}
+
+export interface UploadDeleteResponse {
+  success: true;
+  data: {
+    deleted: string;
+  };
+}
+
 // ── API Functions ──
 
 export async function health(): Promise<HealthResponse> {
@@ -149,10 +201,10 @@ export async function extract(text: string): Promise<ExtractResponse> {
   });
 }
 
-export async function ingest(extractions: Extraction[], documentId = ''): Promise<IngestResponse> {
+export async function ingest(extractions: Extraction[], documentId = '', fileName = ''): Promise<IngestResponse> {
   return request<IngestResponse>('/ingest', {
     method: 'POST',
-    body: JSON.stringify({ extractions, document_id: documentId }),
+    body: JSON.stringify({ extractions, document_id: documentId, file_name: fileName }),
   });
 }
 
@@ -161,6 +213,10 @@ export async function query(question: string): Promise<QueryResponse> {
     method: 'POST',
     body: JSON.stringify({ question }),
   });
+}
+
+export async function graphAll(): Promise<GraphAllResponse> {
+  return request<GraphAllResponse>('/graph/all');
 }
 
 export async function graphStats(): Promise<GraphStatsResponse> {
@@ -181,4 +237,12 @@ export async function pipeline(file: File, question: string): Promise<PipelineRe
   fd.append('question', question);
   fd.append('method', 'auto');
   return request<PipelineResponse>('/pipeline', { method: 'POST', headers: {}, body: fd });
+}
+
+export async function listUploads(): Promise<UploadListResponse> {
+  return request<UploadListResponse>('/uploads');
+}
+
+export async function deleteUpload(docId: string): Promise<UploadDeleteResponse> {
+  return request<UploadDeleteResponse>(`/uploads/${encodeURIComponent(docId)}`, { method: 'DELETE' });
 }

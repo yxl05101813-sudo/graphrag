@@ -24,6 +24,7 @@ rag/
 所有 API Key、数据库密码、连接 URI 等敏感信息**必须**写入 `.env` 文件，代码中通过 `os.getenv()` 或 `python-dotenv` 读取。绝不在代码中硬编码密钥。
 
 需要纳入 `.env` 的字段：
+
 - `DEEPSEEK_API_KEY` — LLM API 密钥
 - `DEEPSEEK_BASE_URL` — LLM API 端点
 - `NEO4J_URI` — Neo4j 数据库连接 URI
@@ -45,6 +46,7 @@ uv pip install -r requirements.txt
 ### 3. 后端代码在 backend/，前端代码在 frontend/
 
 后端流水线模块（体现规范1-5 的节点）：
+
 - `backend/nodes/mineru_parse.py` — 规范1：PDF/docx → Markdown
 - `backend/nodes/langextract_extract.py` — 规范2：Markdown → JSON
 - `backend/nodes/neo4j_ingest.py` — 规范3：JSON → Neo4j 图
@@ -55,9 +57,9 @@ uv pip install -r requirements.txt
 ## 已完成的测试验证
 
 - MinerU 解析：已验证 Markdown 输出
-- LangExtract 抽取：已验证 Device/Fault/Solution/has_fault/solved_by 五类抽取
+- LangExtract 抽取：已验证 Device/Fault/Solution/has\_fault/solved\_by 五类抽取
 - Neo4j 写入：已验证 MERGE 节点 + MERGE 关系（3 节点 + 2 关系）
-- Agent 查询：已验证 query_device Cypher 查询 + ReAct Agent 回答
+- Agent 查询：已验证 query\_device Cypher 查询 + ReAct Agent 回答
 - 端到端流水线：16/16 验证通过
 
 详见 `docs/graph-rag-pipeline-spec.md`

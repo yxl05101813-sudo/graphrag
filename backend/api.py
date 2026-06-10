@@ -3,6 +3,7 @@
 端口：8000 | 基础路径：/api/v1
 """
 import os
+import time
 import tempfile
 from datetime import datetime, timezone
 from typing import Optional
@@ -11,12 +12,12 @@ from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from backend.nodes.mineru_parse import parse
-from backend.nodes.langextract_extract import extract
-from backend.nodes.neo4j_ingest import ingest, check_connection
-from backend.nodes.agent_query import query, check_llm
-from backend.nodes.graph_query import stats, search, node_detail
-from backend.pipeline import run
+from nodes.mineru_parse import parse
+from nodes.langextract_extract import extract
+from nodes.neo4j_ingest import ingest, check_connection
+from nodes.agent_query import query, check_llm
+from nodes.graph_query import stats, search, node_detail, get_all, list_uploads, get_upload, delete_upload
+from pipeline import run
 
 app = FastAPI(title="Graph RAG API", version="1.0.0")
 
@@ -33,6 +34,7 @@ class ExtractRequest(BaseModel):
 class IngestRequest(BaseModel):
     extractions: list
     document_id: str = ""
+    file_name: str = ""
 
 
 class QueryRequest(BaseModel):
@@ -61,12 +63,27 @@ def _ok(data: dict) -> dict:
     return {"success": True, "data": data}
 
 
+# ── Health check cache ──────────────────────────────────────
+
+_health_cache = {"ts": 0.0, "neo4j": False, "llm": False}
+_HEALTH_TTL = 30  # seconds
+
+
 # ── Endpoints ────────────────────────────────────────────────
 
 @app.get("/api/v1/health")
 async def health():
-    neo4j_ok = check_connection()
-    llm_ok = check_llm()
+    now = time.time()
+    if now - _health_cache["ts"] < _HEALTH_TTL:
+        neo4j_ok = _health_cache["neo4j"]
+        llm_ok = _health_cache["llm"]
+    else:
+        neo4j_ok = check_connection()
+        llm_ok = check_llm()
+        _health_cache["ts"] = now
+        _health_cache["neo4j"] = neo4j_ok
+        _health_cache["llm"] = llm_ok
+
     all_ok = neo4j_ok and llm_ok
 
     return _ok({
@@ -131,7 +148,7 @@ async def api_extract(body: ExtractRequest):
 async def api_ingest(body: IngestRequest):
     if not body.extractions:
         return _error_response("VALIDATION_ERROR", "extractions 数组为空", "ingest", 422)
-    result = ingest(body.extractions, body.document_id)
+    result = ingest(body.extractions, body.document_id, body.file_name)
     if not result["success"]:
         err = result["error"]
         return _error_response(err["code"], err["message"], "ingest")
@@ -185,6 +202,15 @@ async def api_pipeline(
 
 # ── Graph Endpoints ────────────────────────────────────────
 
+@app.get("/api/v1/graph/all")
+async def api_graph_all():
+    result = get_all()
+    if not result["success"]:
+        err = result["error"]
+        return _error_response(err["code"], err["message"], "graph")
+    return _ok(result["data"])
+
+
 @app.get("/api/v1/graph/stats")
 async def api_graph_stats():
     result = stats()
@@ -214,4 +240,35 @@ async def api_graph_node(name: str = ""):
         err = result["error"]
         status = 404 if err["code"] == "NOT_FOUND" else 500
         return _error_response(err["code"], err["message"], "graph", status)
+    return _ok(result["data"])
+
+
+# ── Upload History Endpoints ─────────────────────────────────
+
+@app.get("/api/v1/uploads")
+async def api_list_uploads():
+    result = list_uploads()
+    if not result["success"]:
+        err = result["error"]
+        return _error_response(err["code"], err["message"], "uploads")
+    return _ok(result["data"])
+
+
+@app.get("/api/v1/uploads/{doc_id}")
+async def api_get_upload(doc_id: str):
+    result = get_upload(doc_id)
+    if not result["success"]:
+        err = result["error"]
+        status = 404 if err["code"] == "NOT_FOUND" else 500
+        return _error_response(err["code"], err["message"], "uploads", status)
+    return _ok(result["data"])
+
+
+@app.delete("/api/v1/uploads/{doc_id}")
+async def api_delete_upload(doc_id: str):
+    result = delete_upload(doc_id)
+    if not result["success"]:
+        err = result["error"]
+        status = 404 if err["code"] == "NOT_FOUND" else 500
+        return _error_response(err["code"], err["message"], "uploads", status)
     return _ok(result["data"])

@@ -6,10 +6,10 @@
 """
 import time
 
-from backend.nodes.mineru_parse import parse
-from backend.nodes.langextract_extract import extract
-from backend.nodes.neo4j_ingest import ingest
-from backend.nodes.agent_query import query
+from nodes.mineru_parse import parse
+from nodes.langextract_extract import extract
+from nodes.neo4j_ingest import ingest
+from nodes.agent_query import query
 
 
 def run(file_path: str, question: str, **options) -> dict:
