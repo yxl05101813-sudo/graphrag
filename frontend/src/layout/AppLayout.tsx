@@ -1,18 +1,15 @@
 import { useState } from 'react';
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard, FileText, Search, Share2, MessageSquare,
-  Zap, Clock, Settings, Menu, X, ChevronRight
+  LayoutDashboard, FileText, Share2, MessageSquare,
+  Zap, Settings, Menu, X, ChevronRight
 } from 'lucide-react';
 
 const navItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: '仪表盘' },
-  { to: '/upload', icon: FileText, label: '文档解析' },
-  { to: '/extract', icon: Search, label: '实体抽取' },
+  { to: '/upload', icon: FileText, label: '文档入库' },
   { to: '/graph', icon: Share2, label: '知识图谱' },
   { to: '/query', icon: MessageSquare, label: '智能问答' },
-  { to: '/pipeline', icon: Zap, label: '一键流水线' },
-  { to: '/history', icon: Clock, label: '历史记录' },
   { to: '/settings', icon: Settings, label: '系统设置' },
 ];
 
@@ -143,9 +140,9 @@ export default function AppLayout() {
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-canvas border-t border-hairline flex justify-around py-2 z-40">
         {[
           { to: '/dashboard', icon: LayoutDashboard, label: '首页' },
-          { to: '/upload', icon: FileText, label: '解析' },
+          { to: '/upload', icon: FileText, label: '入库' },
+          { to: '/graph', icon: Share2, label: '图谱' },
           { to: '/query', icon: MessageSquare, label: '问答' },
-          { to: '/pipeline', icon: Zap, label: '流水线' },
         ].map(({ to, icon: Icon, label }) => (
           <NavLink
             key={to}

@@ -1,18 +1,25 @@
 import { useState, useRef } from 'react';
-import { Upload, Download, Copy, ArrowRight, Check, Loader2 } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { parse, type ParseResponse } from '../api';
+import { Upload as UploadIcon, Database, Loader2, Check, ArrowRight, RotateCcw } from 'lucide-react';
+import { parse, extract, ingest } from '../api';
 
-type ParseState = 'idle' | 'parsing' | 'done' | 'error';
+type Phase = 'idle' | 'uploading' | 'parsing' | 'extracting' | 'ingesting' | 'done' | 'error';
+
+const phaseLabels: Record<Phase, string> = {
+  idle: '',
+  uploading: '',
+  parsing: 'MinerU 文档解析',
+  extracting: 'LangExtract 实体抽取',
+  ingesting: 'Neo4j 图谱入库',
+  done: '',
+  error: '',
+};
 
 export default function UploadPage() {
   const [dragOver, setDragOver] = useState(false);
-  const [state, setState] = useState<ParseState>('idle');
+  const [phase, setPhase] = useState<Phase>('idle');
   const [fileName, setFileName] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-  const [result, setResult] = useState<ParseResponse['data'] | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<{ entities: number; relations: number; nodes: number; rels: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleFile = async (file: File) => {
@@ -23,15 +30,32 @@ export default function UploadPage() {
       return;
     }
     setFileName(file.name);
-    setState('parsing');
     setErrorMsg('');
+    setResult(null);
+
     try {
-      const res = await parse(file);
-      setResult(res.data);
-      setState('done');
+      // 阶段1：解析
+      setPhase('parsing');
+      const parseRes = await parse(file);
+
+      // 阶段2：抽取
+      setPhase('extracting');
+      const extractRes = await extract(parseRes.data.markdown_text);
+
+      // 阶段3：写库
+      setPhase('ingesting');
+      const ingestRes = await ingest(extractRes.data.extractions);
+
+      setResult({
+        entities: extractRes.data.stats.entity_count.Device + extractRes.data.stats.entity_count.Fault + extractRes.data.stats.entity_count.Solution,
+        relations: extractRes.data.stats.relation_count.has_fault + extractRes.data.stats.relation_count.solved_by,
+        nodes: ingestRes.data.nodes_created.total,
+        rels: ingestRes.data.relations_created.total,
+      });
+      setPhase('done');
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : '解析失败');
-      setState('error');
+      setErrorMsg(e instanceof Error ? e.message : '处理失败');
+      setPhase('error');
     }
   };
 
@@ -42,20 +66,20 @@ export default function UploadPage() {
     if (file) handleFile(file);
   };
 
-  const handleCopy = () => {
-    if (!result?.markdown_text) return;
-    navigator.clipboard.writeText(result.markdown_text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const reset = () => {
+    setPhase('idle');
+    setFileName('');
+    setErrorMsg('');
+    setResult(null);
   };
 
   return (
     <div className="p-5 lg:p-8 max-w-7xl mx-auto">
-      <h2 className="text-[28px] font-display text-ink mb-2">文档解析</h2>
-      <p className="text-muted mb-8">上传 PDF / DOCX / PPTX / XLSX / 图片，自动转换为 Markdown</p>
+      <h2 className="text-[28px] font-display text-ink mb-2">文档入库</h2>
+      <p className="text-muted mb-8">上传文档，自动完成解析、抽取、入库全流程</p>
 
-      {/* Drop zone */}
-      {state === 'idle' && (
+      {/* Idle: Upload zone */}
+      {(phase === 'idle' || phase === 'error') && (
         <div
           className={`relative border-2 border-dashed rounded-card p-16 text-center transition-all cursor-pointer ${
             dragOver ? 'border-primary bg-surface-soft' : 'border-hairline hover:border-muted-soft'
@@ -69,80 +93,103 @@ export default function UploadPage() {
             const file = e.target.files?.[0];
             if (file) handleFile(file);
           }} accept=".pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.webp,.bmp,.tiff,.txt" />
-          <Upload size={40} className="mx-auto text-muted-soft mb-4" />
+          <UploadIcon size={40} className="mx-auto text-muted-soft mb-4" />
           <p className="text-lg font-medium text-ink mb-1">拖拽文件到此处或点击上传</p>
           <p className="text-sm text-muted">支持 PDF / DOCX / PPTX / XLSX / 图片 / TXT，单文件最大 50MB</p>
+          <p className="text-xs text-muted-soft mt-2">上传后自动解析 → 抽取 → 入库</p>
+
+          {phase === 'error' && (
+            <div className="mt-6 p-4 bg-surface-card border border-hairline rounded-card inline-block mx-auto">
+              <p className="text-sm text-error">{errorMsg}</p>
+              <button onClick={(e) => { e.stopPropagation(); reset(); }} className="mt-2 text-xs text-primary hover:underline">重新上传</button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Parsing */}
-      {state === 'parsing' && (
-        <div className="text-center py-16">
-          <Loader2 size={40} className="mx-auto text-primary animate-spin mb-4" />
-          <p className="text-lg font-medium text-ink">正在解析 {fileName}...</p>
-          <p className="text-sm text-muted mt-1">调用 MinerU，约 5—60 秒</p>
-          <div className="mt-6 w-64 mx-auto h-1 bg-surface-card rounded-full overflow-hidden">
-            <div className="h-full bg-primary animate-pulse-ring rounded-full" style={{ width: '60%' }} />
-          </div>
-        </div>
-      )}
-
-      {/* Done */}
-      {state === 'done' && result && (
-        <div className="grid lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-canvas border border-hairline rounded-card p-5">
-            <h3 className="text-sm font-semibold text-ink mb-3 uppercase tracking-wider">Markdown 预览</h3>
-            <div className="markdown-body">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{result.markdown_text}</ReactMarkdown>
+      {/* Processing: 3-phase progress */}
+      {(phase === 'parsing' || phase === 'extracting' || phase === 'ingesting') && (
+        <div className="max-w-xl mx-auto bg-canvas border border-hairline rounded-card p-8">
+          <div className="flex items-center gap-3 mb-6">
+            <Loader2 size={24} className="text-primary animate-spin flex-shrink-0" />
+            <div>
+              <p className="text-lg font-medium text-ink">{fileName}</p>
+              <p className="text-sm text-muted">{phaseLabels[phase]}...</p>
             </div>
           </div>
-          <div className="space-y-4">
-            <div className="bg-canvas border border-hairline rounded-card p-5">
-              <h3 className="text-sm font-semibold text-ink mb-3 uppercase tracking-wider">文档信息</h3>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between"><span className="text-muted">文件名</span><span className="text-ink font-medium">{result.file_name}</span></div>
-                <div className="flex justify-between"><span className="text-muted">页数</span><span className="text-ink">{result.page_count}</span></div>
-                <div className="flex justify-between"><span className="text-muted">解析耗时</span><span className="text-ink">{(result.parse_time_ms / 1000).toFixed(2)}s</span></div>
-                <div className="flex justify-between"><span className="text-muted">引擎</span><span className="text-ink">hybrid-auto</span></div>
+
+          <div className="space-y-0">
+            {(['parsing', 'extracting', 'ingesting'] as Phase[]).map((p, i) => {
+              const idx = (['parsing', 'extracting', 'ingesting'] as Phase[]).indexOf(phase);
+              let status: 'done' | 'active' | 'wait' = 'wait';
+              if (i < idx) status = 'done';
+              else if (i === idx) status = 'active';
+              return (
+                <div key={p} className="relative">
+                  {i < 2 && <div className={`absolute left-[15px] top-8 w-0.5 h-8 -translate-x-1/2 ${status === 'done' ? 'bg-success' : 'bg-hairline'}`} />}
+                  <div className="flex items-center gap-4 pb-4">
+                    <div className={`w-[30px] h-[30px] rounded-full flex items-center justify-center flex-shrink-0 ${
+                      status === 'done' ? 'bg-success text-white' :
+                      status === 'active' ? 'bg-primary text-white' :
+                      'bg-surface-card text-muted-soft'
+                    }`}>
+                      {status === 'done' ? <Check size={14} /> :
+                       status === 'active' ? <Loader2 size={14} className="animate-spin" /> :
+                       <span className="text-xs">{i + 1}</span>}
+                    </div>
+                    <span className={`text-sm ${status === 'wait' ? 'text-muted-soft' : status === 'active' ? 'text-ink font-medium' : 'text-body'}`}>
+                      {phaseLabels[p]}
+                    </span>
+                    {status === 'done' && <Check size={14} className="text-success ml-auto" />}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Done: result card */}
+      {phase === 'done' && result && (
+        <div className="max-w-2xl mx-auto">
+          <div className="bg-canvas border border-hairline rounded-card p-8 text-center">
+            <div className="w-16 h-16 mx-auto bg-success/10 rounded-full flex items-center justify-center mb-4">
+              <Check size={32} className="text-success" />
+            </div>
+            <h3 className="text-xl font-semibold text-ink mb-2">入库完成</h3>
+            <p className="text-muted mb-6">{fileName}</p>
+
+            <div className="grid grid-cols-2 gap-4 mb-8">
+              <div className="bg-surface-card rounded-card px-4 py-3">
+                <p className="text-2xl font-semibold text-ink">{result.entities}</p>
+                <p className="text-xs text-muted">实体</p>
+              </div>
+              <div className="bg-surface-card rounded-card px-4 py-3">
+                <p className="text-2xl font-semibold text-ink">{result.relations}</p>
+                <p className="text-xs text-muted">关系</p>
               </div>
             </div>
-            <div className="space-y-2">
-              <button onClick={handleCopy} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-btn border border-hairline text-sm font-medium hover:bg-surface-card transition-colors">
-                {copied ? <Check size={16} /> : <Copy size={16} />}
-                {copied ? '已复制' : '复制 Markdown'}
-              </button>
-              <button onClick={() => {
-                const blob = new Blob([result.markdown_text], { type: 'text/markdown' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = result.file_name.replace(/\.[^.]+$/, '') + '.md';
-                a.click();
-                URL.revokeObjectURL(url);
-              }} className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-btn border border-hairline text-sm font-medium hover:bg-surface-card transition-colors">
-                <Download size={16} />
-                下载 MD 文件
-              </button>
-              <a href="/extract" className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-btn bg-primary text-on-primary text-sm font-medium hover:bg-primary-active transition-colors">
+            <p className="text-sm text-muted-soft mb-8">
+              {result.nodes} 个节点 · {result.rels} 条关系已写入 Neo4j
+            </p>
+
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <a href="/graph" className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-btn border border-hairline text-sm font-medium hover:bg-surface-card transition-colors">
+                <Database size={16} />
+                查看图谱
+                <ArrowRight size={14} />
+              </a>
+              <a href="/query" className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-btn bg-primary text-on-primary text-sm font-medium hover:bg-primary-active transition-colors">
                 <ArrowRight size={16} />
-                去抽取实体关系
+                去问答
               </a>
             </div>
-          </div>
-        </div>
-      )}
 
-      {/* Error */}
-      {state === 'error' && (
-        <div className="text-center py-16">
-          <div className="w-16 h-16 mx-auto bg-surface-card rounded-full flex items-center justify-center mb-4">
-            <span className="text-error text-2xl">!</span>
+            <button onClick={reset} className="mt-6 inline-flex items-center gap-1 text-xs text-muted hover:text-ink transition-colors">
+              <RotateCcw size={12} />
+              上传更多文档
+            </button>
           </div>
-          <p className="text-lg font-medium text-ink">解析失败</p>
-          <p className="text-sm text-muted mt-1">{errorMsg}</p>
-          <button onClick={() => setState('idle')} className="mt-4 px-5 py-2 rounded-btn bg-primary text-on-primary text-sm font-medium hover:bg-primary-active transition-colors">
-            重新上传
-          </button>
         </div>
       )}
     </div>
